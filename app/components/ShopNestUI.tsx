@@ -1,20 +1,35 @@
 "use client";
 
 import Image from "next/image";
-import { useMemo, useState } from "react";
+import { useMemo, useState, useEffect } from "react";
+import { motion, AnimatePresence } from "framer-motion";
+import { 
+  Search, 
+  ShoppingCart, 
+  Star, 
+  Heart, 
+  X, 
+  Plus, 
+  Minus, 
+  ChevronRight, 
+  ShoppingBag,
+  Truck,
+  ShieldCheck,
+  Clock,
+  Menu
+} from "lucide-react";
+import { cn } from "@/lib/utils";
+import { createClient } from "@/lib/supabase/client";
+import { Database } from "@/database.types";
+
+type Product = Database["public"]["Tables"]["products"]["Row"];
+type Order = Database["public"]["Tables"]["orders"]["Row"] & {
+  order_items: (Database["public"]["Tables"]["order_items"]["Row"] & {
+    products: Product | null;
+  })[];
+};
 
 type Category = "All" | "Men" | "Women" | "Electronics" | "Home" | "Beauty";
-
-type Product = {
-  id: string;
-  name: string;
-  category: Exclude<Category, "All">;
-  priceCents: number;
-  rating: number; // 0..5
-  reviewCount: number;
-  badge?: "Bestseller" | "New" | "Deal";
-  imageUrl: string;
-};
 
 type CartLine = {
   productId: string;
@@ -38,627 +53,322 @@ function clamp(n: number, min: number, max: number) {
 }
 
 function Stars({ rating }: { rating: number }) {
-  const full = clamp(Math.round(rating), 0, 5);
   return (
-    <div className="flex items-center gap-1" aria-label={`${rating} out of 5`}>
-      {Array.from({ length: 5 }).map((_, i) => {
-        const filled = i < full;
-        return (
-          <svg
-            key={i}
-            viewBox="0 0 24 24"
-            className={`h-4 w-4 ${filled ? "text-amber-500" : "text-slate-300"}`}
-            fill="currentColor"
-            aria-hidden="true"
-          >
-            <path d="M12 17.3l-6.18 3.7 1.64-7.03L2 9.24l7.19-.61L12 2l2.81 6.63 7.19.61-5.46 4.73L18.18 21z" />
-          </svg>
-        );
-      })}
+    <div className="flex items-center gap-0.5" aria-label={`${rating} out of 5`}>
+      {Array.from({ length: 5 }).map((_, i) => (
+        <Star
+          key={i}
+          size={14}
+          className={cn(
+            "fill-current",
+            i < Math.floor(rating) ? "text-amber-400" : "text-slate-200"
+          )}
+        />
+      ))}
     </div>
   );
 }
 
-function Pill({
-  children,
-  tone = "default",
-}: {
-  children: React.ReactNode;
-  tone?: "default" | "success" | "info";
-}) {
-  const toneClass =
-    tone === "success"
-      ? "bg-emerald-50 text-emerald-800 ring-emerald-200"
-      : tone === "info"
-        ? "bg-sky-50 text-sky-800 ring-sky-200"
-        : "bg-slate-50 text-slate-700 ring-slate-200";
+function Badge({ children, variant = "default" }: { children: React.ReactNode, variant?: "default" | "indigo" | "emerald" | "amber" }) {
+  const variants = {
+    default: "bg-slate-100 text-slate-700 ring-slate-200",
+    indigo: "bg-indigo-50 text-indigo-700 ring-indigo-100",
+    emerald: "bg-emerald-50 text-emerald-700 ring-emerald-100",
+    amber: "bg-amber-50 text-amber-700 ring-amber-100",
+  };
   return (
-    <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ${toneClass}`}>
+    <span className={cn("inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold ring-1 ring-inset", variants[variant])}>
       {children}
     </span>
   );
 }
 
-const PRODUCTS: Product[] = [
-  {
-    id: "p-1",
-    name: "AirFlex Running Sneakers",
-    category: "Men",
-    priceCents: 299900,
-    rating: 4.6,
-    reviewCount: 1842,
-    badge: "Bestseller",
-    imageUrl:
-      "https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=1200&q=70",
-  },
-  {
-    id: "p-2",
-    name: "SilkGlow Skincare Kit",
-    category: "Beauty",
-    priceCents: 149900,
-    rating: 4.4,
-    reviewCount: 639,
-    badge: "Deal",
-    imageUrl:
-      "https://images.unsplash.com/photo-1612810806563-4cb8265a23d1?auto=format&fit=crop&w=1200&q=70",
-  },
-  {
-    id: "p-3",
-    name: "NoiseCancel Pro Headphones",
-    category: "Electronics",
-    priceCents: 699900,
-    rating: 4.7,
-    reviewCount: 2219,
-    badge: "Bestseller",
-    imageUrl:
-      "https://images.unsplash.com/photo-1518441311857-1c2b6e18e95a?auto=format&fit=crop&w=1200&q=70",
-  },
-  {
-    id: "p-4",
-    name: "Aurora Linen Dress",
-    category: "Women",
-    priceCents: 239900,
-    rating: 4.3,
-    reviewCount: 412,
-    badge: "New",
-    imageUrl:
-      "https://images.unsplash.com/photo-1483985988355-763728e1935b?auto=format&fit=crop&w=1200&q=70",
-  },
-  {
-    id: "p-5",
-    name: "Minimal Oak Desk Lamp",
-    category: "Home",
-    priceCents: 179900,
-    rating: 4.5,
-    reviewCount: 507,
-    badge: "Deal",
-    imageUrl:
-      "https://images.unsplash.com/photo-1519710164239-da123dc03ef4?auto=format&fit=crop&w=1200&q=70",
-  },
-  {
-    id: "p-6",
-    name: "Everyday Tote Bag",
-    category: "Women",
-    priceCents: 99900,
-    rating: 4.2,
-    reviewCount: 285,
-    imageUrl:
-      "https://images.unsplash.com/photo-1523779105320-d1cd346ff52b?auto=format&fit=crop&w=1200&q=70",
-  },
-
-  // Men (to reach 10 total)
-  {
-    id: "p-m-1",
-    name: "CityCore Bomber Jacket",
-    category: "Men",
-    priceCents: 319900,
-    rating: 4.5,
-    reviewCount: 912,
-    badge: "New",
-    imageUrl:
-      "https://images.unsplash.com/photo-1520975958225-12ad9160d81d?auto=format&fit=crop&w=1200&q=70",
-  },
-  {
-    id: "p-m-2",
-    name: "Classic Oxford Shirt",
-    category: "Men",
-    priceCents: 129900,
-    rating: 4.4,
-    reviewCount: 1260,
-    imageUrl:
-      "https://images.unsplash.com/photo-1598033129183-c4f50c736f10?auto=format&fit=crop&w=1200&q=70",
-  },
-  {
-    id: "p-m-3",
-    name: "SlimFit Denim Jeans",
-    category: "Men",
-    priceCents: 189900,
-    rating: 4.3,
-    reviewCount: 804,
-    badge: "Deal",
-    imageUrl:
-      "https://images.unsplash.com/photo-1542272604-787c3835535d?auto=format&fit=crop&w=1200&q=70",
-  },
-  {
-    id: "p-m-4",
-    name: "Everyday Leather Belt",
-    category: "Men",
-    priceCents: 59900,
-    rating: 4.2,
-    reviewCount: 560,
-    imageUrl:
-      "https://images.unsplash.com/photo-1622398925373-3f91b1e275c9?auto=format&fit=crop&w=1200&q=70",
-  },
-  {
-    id: "p-m-5",
-    name: "TrailReady Hiking Shoes",
-    category: "Men",
-    priceCents: 279900,
-    rating: 4.6,
-    reviewCount: 1331,
-    badge: "Bestseller",
-    imageUrl:
-      "https://images.unsplash.com/photo-1528701800489-20be9c6a5eea?auto=format&fit=crop&w=1200&q=70",
-  },
-  {
-    id: "p-m-6",
-    name: "Minimal Analog Watch",
-    category: "Men",
-    priceCents: 249900,
-    rating: 4.4,
-    reviewCount: 977,
-    imageUrl:
-      "https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=1200&q=70",
-  },
-  {
-    id: "p-m-7",
-    name: "ActiveDry Training Tee",
-    category: "Men",
-    priceCents: 79900,
-    rating: 4.3,
-    reviewCount: 2033,
-    badge: "Deal",
-    imageUrl:
-      "https://images.unsplash.com/photo-1520975958225-12ad9160d81d?auto=format&fit=crop&w=1200&q=70",
-  },
-  {
-    id: "p-m-8",
-    name: "PolarShield Sunglasses",
-    category: "Men",
-    priceCents: 99900,
-    rating: 4.1,
-    reviewCount: 690,
-    imageUrl:
-      "https://images.unsplash.com/photo-1511499767150-a48a237f0083?auto=format&fit=crop&w=1200&q=70",
-  },
-  {
-    id: "p-m-9",
-    name: "Weekend Canvas Backpack",
-    category: "Men",
-    priceCents: 159900,
-    rating: 4.2,
-    reviewCount: 845,
-    imageUrl:
-      "https://images.unsplash.com/photo-1553062407-98eeb64c6a62?auto=format&fit=crop&w=1200&q=70",
-  },
-
-  // Women (to reach 10 total)
-  {
-    id: "p-w-1",
-    name: "SoftKnit Oversized Sweater",
-    category: "Women",
-    priceCents: 169900,
-    rating: 4.5,
-    reviewCount: 1021,
-    badge: "Bestseller",
-    imageUrl:
-      "https://images.unsplash.com/photo-1520975958225-12ad9160d81d?auto=format&fit=crop&w=1200&q=70",
-  },
-  {
-    id: "p-w-2",
-    name: "Everyday Ballet Flats",
-    category: "Women",
-    priceCents: 139900,
-    rating: 4.3,
-    reviewCount: 880,
-    imageUrl:
-      "https://images.unsplash.com/photo-1543163521-1bf539c55dd2?auto=format&fit=crop&w=1200&q=70",
-  },
-  {
-    id: "p-w-3",
-    name: "Moonlight Midi Skirt",
-    category: "Women",
-    priceCents: 149900,
-    rating: 4.2,
-    reviewCount: 577,
-    badge: "New",
-    imageUrl:
-      "https://images.unsplash.com/photo-1520974735194-6d474aece9bb?auto=format&fit=crop&w=1200&q=70",
-  },
-  {
-    id: "p-w-4",
-    name: "PearlDrop Earrings",
-    category: "Women",
-    priceCents: 69900,
-    rating: 4.4,
-    reviewCount: 1340,
-    imageUrl:
-      "https://images.unsplash.com/photo-1535632066927-ab7c9ab60908?auto=format&fit=crop&w=1200&q=70",
-  },
-  {
-    id: "p-w-5",
-    name: "CityWalk White Sneakers",
-    category: "Women",
-    priceCents: 219900,
-    rating: 4.6,
-    reviewCount: 2101,
-    badge: "Deal",
-    imageUrl:
-      "https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=1200&q=70",
-  },
-  {
-    id: "p-w-6",
-    name: "SilkTouch Scarf",
-    category: "Women",
-    priceCents: 89900,
-    rating: 4.1,
-    reviewCount: 611,
-    imageUrl:
-      "https://images.unsplash.com/photo-1520975958225-12ad9160d81d?auto=format&fit=crop&w=1200&q=70",
-  },
-  {
-    id: "p-w-7",
-    name: "Workday Blazer Coat",
-    category: "Women",
-    priceCents: 329900,
-    rating: 4.4,
-    reviewCount: 742,
-    imageUrl:
-      "https://images.unsplash.com/photo-1520975682030-1c6f1f41d7a1?auto=format&fit=crop&w=1200&q=70",
-  },
-  {
-    id: "p-w-8",
-    name: "Luxe Crossbody Bag",
-    category: "Women",
-    priceCents: 199900,
-    rating: 4.3,
-    reviewCount: 965,
-    badge: "Bestseller",
-    imageUrl:
-      "https://images.unsplash.com/photo-1548036328-c9fa89d128fa?auto=format&fit=crop&w=1200&q=70",
-  },
-
-  // Electronics (to reach 10 total)
-  {
-    id: "p-e-1",
-    name: "PocketPower 20k mAh Power Bank",
-    category: "Electronics",
-    priceCents: 159900,
-    rating: 4.6,
-    reviewCount: 5420,
-    badge: "Bestseller",
-    imageUrl:
-      "https://images.unsplash.com/photo-1603539947678-cd3954ed515d?auto=format&fit=crop&w=1200&q=70",
-  },
-  {
-    id: "p-e-2",
-    name: "ChargeFast USB‑C 65W Adapter",
-    category: "Electronics",
-    priceCents: 39900,
-    rating: 4.4,
-    reviewCount: 2890,
-    badge: "Deal",
-    imageUrl:
-      "https://images.unsplash.com/photo-1580915411954-282cb1b0d780?auto=format&fit=crop&w=1200&q=70",
-  },
-  {
-    id: "p-e-3",
-    name: "SmartSpeaker Mini",
-    category: "Electronics",
-    priceCents: 499900,
-    rating: 4.2,
-    reviewCount: 1175,
-    imageUrl:
-      "https://images.unsplash.com/photo-1543512214-318c7553f230?auto=format&fit=crop&w=1200&q=70",
-  },
-  {
-    id: "p-e-4",
-    name: "UltraWide 34\" Monitor",
-    category: "Electronics",
-    priceCents: 2999900,
-    rating: 4.5,
-    reviewCount: 620,
-    badge: "New",
-    imageUrl:
-      "https://images.unsplash.com/photo-1527443224154-c4a3942d3acf?auto=format&fit=crop&w=1200&q=70",
-  },
-  {
-    id: "p-e-5",
-    name: "KeyFlow Mechanical Keyboard",
-    category: "Electronics",
-    priceCents: 249900,
-    rating: 4.7,
-    reviewCount: 1884,
-    badge: "Bestseller",
-    imageUrl:
-      "https://images.unsplash.com/photo-1517336714731-489689fd1ca8?auto=format&fit=crop&w=1200&q=70",
-  },
-  {
-    id: "p-e-6",
-    name: "Precision Wireless Mouse",
-    category: "Electronics",
-    priceCents: 129900,
-    rating: 4.4,
-    reviewCount: 2230,
-    imageUrl:
-      "https://images.unsplash.com/photo-1527864550417-7fd91fc51a46?auto=format&fit=crop&w=1200&q=70",
-  },
-  {
-    id: "p-e-7",
-    name: "4K Action Camera Kit",
-    category: "Electronics",
-    priceCents: 1899900,
-    rating: 4.3,
-    reviewCount: 903,
-    badge: "Deal",
-    imageUrl:
-      "https://images.unsplash.com/photo-1526170375885-4d8ecf77b99f?auto=format&fit=crop&w=1200&q=70",
-  },
-  {
-    id: "p-e-8",
-    name: "TrueWireless Earbuds",
-    category: "Electronics",
-    priceCents: 179900,
-    rating: 4.2,
-    reviewCount: 3110,
-    imageUrl:
-      "https://images.unsplash.com/photo-1590658268037-6bf12165a8df?auto=format&fit=crop&w=1200&q=70",
-  },
-  {
-    id: "p-e-9",
-    name: "Wi‑Fi 6 Mesh Router (2‑Pack)",
-    category: "Electronics",
-    priceCents: 2199900,
-    rating: 4.5,
-    reviewCount: 771,
-    imageUrl:
-      "https://images.unsplash.com/photo-1567581935884-3349723552ca?auto=format&fit=crop&w=1200&q=70",
-  },
-
-  // Home (to reach 10 total)
-  {
-    id: "p-h-1",
-    name: "Bamboo Bath Towel Set",
-    category: "Home",
-    priceCents: 109900,
-    rating: 4.4,
-    reviewCount: 1402,
-    badge: "Deal",
-    imageUrl:
-      "https://images.unsplash.com/photo-1582582494700-0b539b69cc2f?auto=format&fit=crop&w=1200&q=70",
-  },
-  {
-    id: "p-h-2",
-    name: "AromaMist Essential Diffuser",
-    category: "Home",
-    priceCents: 99900,
-    rating: 4.3,
-    reviewCount: 902,
-    imageUrl:
-      "https://images.unsplash.com/photo-1544807031-3e2b7d3b62c6?auto=format&fit=crop&w=1200&q=70",
-  },
-  {
-    id: "p-h-3",
-    name: "Stoneware Dinner Plate Set",
-    category: "Home",
-    priceCents: 149900,
-    rating: 4.2,
-    reviewCount: 515,
-    imageUrl:
-      "https://images.unsplash.com/photo-1529692236671-f1f6cf9683ba?auto=format&fit=crop&w=1200&q=70",
-  },
-  {
-    id: "p-h-4",
-    name: "CozyThrow Blanket",
-    category: "Home",
-    priceCents: 119900,
-    rating: 4.6,
-    reviewCount: 2311,
-    badge: "Bestseller",
-    imageUrl:
-      "https://images.unsplash.com/photo-1616596876624-3db9d92a4c08?auto=format&fit=crop&w=1200&q=70",
-  },
-  {
-    id: "p-h-5",
-    name: "Kitchen Pro Knife Set",
-    category: "Home",
-    priceCents: 199900,
-    rating: 4.4,
-    reviewCount: 1320,
-    imageUrl:
-      "https://images.unsplash.com/photo-1544551763-46a013bb70d5?auto=format&fit=crop&w=1200&q=70",
-  },
-  {
-    id: "p-h-6",
-    name: "Smart Storage Organizer Kit",
-    category: "Home",
-    priceCents: 89900,
-    rating: 4.1,
-    reviewCount: 980,
-    imageUrl:
-      "https://images.unsplash.com/photo-1556228578-0d85b1a4d571?auto=format&fit=crop&w=1200&q=70",
-  },
-  {
-    id: "p-h-7",
-    name: "Indoor Plant Starter Set",
-    category: "Home",
-    priceCents: 129900,
-    rating: 4.3,
-    reviewCount: 702,
-    badge: "New",
-    imageUrl:
-      "https://images.unsplash.com/photo-1459411552884-841db9b3cc2a?auto=format&fit=crop&w=1200&q=70",
-  },
-  {
-    id: "p-h-8",
-    name: "Ergo Lounge Cushion",
-    category: "Home",
-    priceCents: 79900,
-    rating: 4.2,
-    reviewCount: 611,
-    imageUrl:
-      "https://images.unsplash.com/photo-1519710164239-da123dc03ef4?auto=format&fit=crop&w=1200&q=70",
-  },
-  {
-    id: "p-h-9",
-    name: "Modern Wall Clock",
-    category: "Home",
-    priceCents: 69900,
-    rating: 4.3,
-    reviewCount: 844,
-    imageUrl:
-      "https://images.unsplash.com/photo-1504548840739-580b10ae7715?auto=format&fit=crop&w=1200&q=70",
-  },
-
-  // Beauty (to reach 10 total)
-  {
-    id: "p-b-1",
-    name: "HydraBoost Moisturizer",
-    category: "Beauty",
-    priceCents: 79900,
-    rating: 4.5,
-    reviewCount: 4211,
-    badge: "Bestseller",
-    imageUrl:
-      "https://images.unsplash.com/photo-1611930022073-b7a4ba5fcccd?auto=format&fit=crop&w=1200&q=70",
-  },
-  {
-    id: "p-b-2",
-    name: "Vitamin C Brightening Serum",
-    category: "Beauty",
-    priceCents: 99900,
-    rating: 4.4,
-    reviewCount: 3108,
-    imageUrl:
-      "https://images.unsplash.com/photo-1620916566399-39d54b3a6d64?auto=format&fit=crop&w=1200&q=70",
-  },
-  {
-    id: "p-b-3",
-    name: "Gentle Foaming Face Cleanser",
-    category: "Beauty",
-    priceCents: 59900,
-    rating: 4.2,
-    reviewCount: 2200,
-    badge: "Deal",
-    imageUrl:
-      "https://images.unsplash.com/photo-1612810806563-4cb8265a23d1?auto=format&fit=crop&w=1200&q=70",
-  },
-  {
-    id: "p-b-4",
-    name: "SPF 50 Daily Sunscreen",
-    category: "Beauty",
-    priceCents: 89900,
-    rating: 4.6,
-    reviewCount: 2780,
-    badge: "Bestseller",
-    imageUrl:
-      "https://images.unsplash.com/photo-1612810806563-4cb8265a23d1?auto=format&fit=crop&w=1200&q=70",
-  },
-  {
-    id: "p-b-5",
-    name: "GlowTint Lip Balm",
-    category: "Beauty",
-    priceCents: 39900,
-    rating: 4.1,
-    reviewCount: 1590,
-    imageUrl:
-      "https://images.unsplash.com/photo-1585232351009-aa87416fca90?auto=format&fit=crop&w=1200&q=70",
-  },
-  {
-    id: "p-b-6",
-    name: "Keratin Repair Shampoo",
-    category: "Beauty",
-    priceCents: 69900,
-    rating: 4.3,
-    reviewCount: 1882,
-    imageUrl:
-      "https://images.unsplash.com/photo-1612810806563-4cb8265a23d1?auto=format&fit=crop&w=1200&q=70",
-  },
-  {
-    id: "p-b-7",
-    name: "SalonSmooth Conditioner",
-    category: "Beauty",
-    priceCents: 69900,
-    rating: 4.2,
-    reviewCount: 1422,
-    imageUrl:
-      "https://images.unsplash.com/photo-1612810806563-4cb8265a23d1?auto=format&fit=crop&w=1200&q=70",
-  },
-  {
-    id: "p-b-8",
-    name: "Aloe Calm Face Mask Pack",
-    category: "Beauty",
-    priceCents: 49900,
-    rating: 4.4,
-    reviewCount: 980,
-    badge: "New",
-    imageUrl:
-      "https://images.unsplash.com/photo-1612810806563-4cb8265a23d1?auto=format&fit=crop&w=1200&q=70",
-  },
-  {
-    id: "p-b-9",
-    name: "NailCare Manicure Set",
-    category: "Beauty",
-    priceCents: 89900,
-    rating: 4.2,
-    reviewCount: 650,
-    imageUrl:
-      "https://images.unsplash.com/photo-1512207846876-bb54ef5051ee?auto=format&fit=crop&w=1200&q=70",
-  },
-];
-
 export default function ShopNestUI() {
+  const supabase = createClient();
+  const [products, setProducts] = useState<Product[]>([]);
+  const [user, setUser] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authMode, setAuthMode] = useState<"login" | "register" | null>(null);
+  const [addProductOpen, setAddProductOpen] = useState(false);
+  const [newProduct, setNewProduct] = useState({
+    name: "",
+    category: "Men" as Category,
+    price_cents: 0,
+    image_url: "",
+    badge: ""
+  });
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [fullName, setFullName] = useState("");
+  const [mobileNumber, setMobileNumber] = useState("");
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [view, setView] = useState<"shop" | "orders">("shop");
   const [query, setQuery] = useState<string>("");
   const [category, setCategory] = useState<Category>("All");
   const [sort, setSort] = useState<SortKey>("Featured");
   const [cartOpen, setCartOpen] = useState<boolean>(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [isScrolled, setIsScrolled] = useState(false);
 
-  const [cart, setCart] = useState<CartLine[]>([{ productId: "p-3", qty: 1 }]);
+  useEffect(() => {
+    const handleScroll = () => setIsScrolled(window.scrollY > 20);
+    window.addEventListener("scroll", handleScroll);
+    return () => window.removeEventListener("scroll", handleScroll);
+  }, []);
+
+  const [cart, setCart] = useState<CartLine[]>([]);
+
+  // Load cart from localStorage on mount
+  useEffect(() => {
+    const savedCart = localStorage.getItem("shopnest_cart");
+    if (savedCart) {
+      try {
+        setCart(JSON.parse(savedCart));
+      } catch (e) {
+        console.error("Failed to parse cart", e);
+      }
+    }
+  }, []);
+
+  // Save cart to localStorage whenever it changes
+  useEffect(() => {
+    localStorage.setItem("shopnest_cart", JSON.stringify(cart));
+  }, [cart]);
+
+  useEffect(() => {
+    async function init() {
+      const { data: { user } } = await supabase.auth.getUser();
+      setUser(user);
+
+      // Fetch products regardless of auth status
+      const { data: productsData, error } = await supabase
+        .from("products")
+        .select("*");
+      
+      if (error) {
+        console.error("Error fetching products:", error);
+      }
+      
+      if (productsData && productsData.length > 0) {
+        setProducts(productsData);
+      } else {
+        // Expanded fallback to 30+ products for immediate visibility
+        const fallbackProducts: Product[] = [
+          { id: "1", name: "boAt Rockerz 450", category: "Electronics", price_cents: 149900, rating: 4.3, review_count: 15420, badge: "Bestseller", image_url: "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=1200&q=70", created_at: null },
+          { id: "2", name: "Peter England Shirt", category: "Men", price_cents: 129900, rating: 4.1, review_count: 4500, badge: "Bestseller", image_url: "https://images.unsplash.com/photo-1596755094514-f87e34085b2c?auto=format&fit=crop&w=1200&q=70", created_at: null },
+          { id: "3", name: "BIBA Printed Kurta", category: "Women", price_cents: 189900, rating: 4.2, review_count: 3400, badge: "Bestseller", image_url: "https://images.unsplash.com/photo-1583337130417-3346a1be7dee?auto=format&fit=crop&w=1200&q=70", created_at: null },
+          { id: "4", name: "Samsung Galaxy Buds2", category: "Electronics", price_cents: 1499900, rating: 4.6, review_count: 3200, badge: "Premium", image_url: "https://images.unsplash.com/photo-1590658268037-6bf12165a8df?auto=format&fit=crop&w=1200&q=70", created_at: null },
+          { id: "5", name: "Nike Air Max", category: "Men", price_cents: 899500, rating: 4.8, review_count: 600, badge: "Premium", image_url: "https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=1200&q=70", created_at: null },
+          { id: "6", name: "Gentle Skin Cleanser", category: "Beauty", price_cents: 33000, rating: 4.6, review_count: 25000, badge: "Bestseller", image_url: "https://images.unsplash.com/photo-1556227702-d1e4e7b5c232?auto=format&fit=crop&w=1200&q=70", created_at: null },
+          { id: "7", name: "Milton Bottle 1L", category: "Home", price_cents: 109900, rating: 4.5, review_count: 15000, badge: "Bestseller", image_url: "https://images.unsplash.com/photo-1602143303410-7199d1135651?auto=format&fit=crop&w=1200&q=70", created_at: null },
+          { id: "8", name: "OnePlus Nord Buds", category: "Electronics", price_cents: 299900, rating: 4.4, review_count: 8210, badge: "New", image_url: "https://images.unsplash.com/photo-1590658268037-6bf12165a8df?auto=format&fit=crop&w=1200&q=70", created_at: null },
+          { id: "9", name: "Levis 511 Jeans", category: "Men", price_cents: 259900, rating: 4.4, review_count: 3200, badge: null, image_url: "https://images.unsplash.com/photo-1542272604-787c3835535d?auto=format&fit=crop&w=1200&q=70", created_at: null },
+          { id: "10", name: "Vero Moda Dress", category: "Women", price_cents: 249900, rating: 4.3, review_count: 1200, badge: "New", image_url: "https://images.unsplash.com/photo-1539008835154-33321e17c76a?auto=format&fit=crop&w=1200&q=70", created_at: null },
+          { id: "11", name: "Lakme Foundation", category: "Beauty", price_cents: 75000, rating: 4.2, review_count: 12000, badge: null, image_url: "https://images.unsplash.com/photo-1556228578-0d85b1a4d571?auto=format&fit=crop&w=1200&q=70", created_at: null },
+          { id: "12", name: "Prestige Cookware", category: "Home", price_cents: 249900, rating: 4.4, review_count: 8900, badge: null, image_url: "https://images.unsplash.com/photo-1593618998160-e34014e67546?auto=format&fit=crop&w=1200&q=70", created_at: null },
+          { id: "13", name: "Sony WH-1000XM5", category: "Electronics", price_cents: 2999000, rating: 4.9, review_count: 850, badge: "Bestseller", image_url: "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=1200&q=70", created_at: null },
+          { id: "14", name: "Adidas Running Shoes", category: "Men", price_cents: 349900, rating: 4.5, review_count: 1200, badge: "New", image_url: "https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=1200&q=70", created_at: null },
+          { id: "15", name: "Lavie Handbag", category: "Women", price_cents: 199900, rating: 4.1, review_count: 5600, badge: "Deal", image_url: "https://images.unsplash.com/photo-1548036328-c9fa89d128fa?auto=format&fit=crop&w=1200&q=70", created_at: null },
+          { id: "16", name: "Neutrogena Gel", category: "Beauty", price_cents: 95000, rating: 4.5, review_count: 8900, badge: "New", image_url: "https://images.unsplash.com/photo-1556228720-195a672e8a03?auto=format&fit=crop&w=1200&q=70", created_at: null },
+          { id: "17", name: "Philips LED Bulb", category: "Home", price_cents: 49900, rating: 4.5, review_count: 56000, badge: "Bestseller", image_url: "https://images.unsplash.com/photo-1550684848-fac1c5b4e853?auto=format&fit=crop&w=1200&q=70", created_at: null },
+          { id: "18", name: "Logitech Mouse", category: "Electronics", price_cents: 59900, rating: 4.2, review_count: 45000, badge: "Deal", image_url: "https://images.unsplash.com/photo-1527864550417-7fd91fc51a46?auto=format&fit=crop&w=1200&q=70", created_at: null },
+          { id: "19", name: "Puma T-shirt", category: "Men", price_cents: 89900, rating: 4.2, review_count: 5600, badge: "Deal", image_url: "https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?auto=format&fit=crop&w=1200&q=70", created_at: null },
+          { id: "20", name: "Fossil Watch", category: "Women", price_cents: 799500, rating: 4.7, review_count: 450, badge: "Premium", image_url: "https://images.unsplash.com/photo-1508685096489-7aac291ba597?auto=format&fit=crop&w=1200&q=70", created_at: null },
+          { id: "21", name: "Biotique Shampoo", category: "Beauty", price_cents: 29900, rating: 4.1, review_count: 23000, badge: "Deal", image_url: "https://images.unsplash.com/photo-1535585209827-a15fcdbc4c2d?auto=format&fit=crop&w=1200&q=70", created_at: null },
+          { id: "22", name: "Electric Kettle", category: "Home", price_cents: 69900, rating: 4.2, review_count: 45000, badge: "Deal", image_url: "https://images.unsplash.com/photo-1594212699903-ec8a3eca50f5?auto=format&fit=crop&w=1200&q=70", created_at: null },
+          { id: "23", name: "JBL Flip 6", category: "Electronics", price_cents: 1199900, rating: 4.7, review_count: 2100, badge: "New", image_url: "https://images.unsplash.com/photo-1608043152269-423dbba4e7e1?auto=format&fit=crop&w=1200&q=70", created_at: null },
+          { id: "24", name: "Wildcraft Backpack", category: "Men", price_cents: 159900, rating: 4.3, review_count: 12000, badge: null, image_url: "https://images.unsplash.com/photo-1553062407-98eeb64c6a62?auto=format&fit=crop&w=1200&q=70", created_at: null },
+          { id: "25", name: "FabIndia Saree", category: "Women", price_cents: 599000, rating: 4.5, review_count: 230, badge: "New", image_url: "https://images.unsplash.com/photo-1610030469983-98e550d6193c?auto=format&fit=crop&w=1200&q=70", created_at: null },
+          { id: "26", name: "Revitalift Serum", category: "Beauty", price_cents: 59900, rating: 4.4, review_count: 15000, badge: null, image_url: "https://images.unsplash.com/photo-1611930022073-b7a4ba5fcccd?auto=format&fit=crop&w=1200&q=70", created_at: null },
+          { id: "27", name: "Memory Foam Pillow", category: "Home", price_cents: 129900, rating: 4.5, review_count: 3400, badge: null, image_url: "https://images.unsplash.com/photo-1584132967334-10e028bd69f7?auto=format&fit=crop&w=1200&q=70", created_at: null },
+          { id: "28", name: "TP-Link Router", category: "Electronics", price_cents: 249900, rating: 4.3, review_count: 5600, badge: null, image_url: "https://images.unsplash.com/photo-1567581935884-3349723552ca?auto=format&fit=crop&w=1200&q=70", created_at: null },
+          { id: "29", name: "Ray-Ban Aviator", category: "Men", price_cents: 549000, rating: 4.7, review_count: 2300, badge: "Premium", image_url: "https://images.unsplash.com/photo-1572635196237-14b3f281503f?auto=format&fit=crop&w=1200&q=70", created_at: null },
+          { id: "30", name: "Titan Raga Watch", category: "Women", price_cents: 449500, rating: 4.6, review_count: 1200, badge: "Bestseller", image_url: "https://images.unsplash.com/photo-1535632066927-ab7c9ab60908?auto=format&fit=crop&w=1200&q=70", created_at: null }
+        ];
+        setProducts(fallbackProducts);
+      }
+      setLoading(false);
+    }
+    init();
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user ?? null);
+      if (session?.user) {
+        // Re-fetch products when user logs in
+        supabase.from("products").select("*").then(({ data }) => {
+          if (data) setProducts(data);
+        });
+        fetchOrders(session.user.id);
+      } else {
+        setOrders([]);
+      }
+    });
+
+    return () => subscription.unsubscribe();
+  }, []);
+
+  async function fetchOrders(userId: string) {
+    const { data } = await supabase
+      .from("orders")
+      .select("*, order_items(*, products(*))")
+      .eq("user_id", userId)
+      .order("created_at", { ascending: false });
+    if (data) setOrders(data as any);
+  }
+
+  async function handleAuth(e: React.FormEvent) {
+    e.preventDefault();
+    setAuthLoading(true);
+    
+    if (authMode === "register") {
+      const { data, error } = await supabase.auth.signUp({
+        email,
+        password,
+        options: {
+          data: {
+            full_name: fullName,
+            mobile_number: mobileNumber,
+          }
+        }
+      });
+      if (error) alert(error.message);
+      else {
+        setToast("Registration successful! Please check your email to confirm your account before logging in.");
+        setAuthMode(null);
+        // Clear form
+        setEmail("");
+        setPassword("");
+        setFullName("");
+        setMobileNumber("");
+      }
+    } else {
+      const { error } = await supabase.auth.signInWithPassword({
+        email,
+        password,
+      });
+      if (error) {
+        if (error.message.toLowerCase().includes("confirm")) {
+          alert("Please confirm your email address before logging in. Check your inbox for a confirmation link.");
+        } else {
+          alert(error.message);
+        }
+      } else {
+        setAuthMode(null);
+        setEmail("");
+        setPassword("");
+      }
+    }
+    setAuthLoading(false);
+  }
+
+  async function handleSignOut() {
+    await supabase.auth.signOut();
+    setUser(null);
+    setOrders([]);
+  }
+
+  async function handleAddProduct(e: React.FormEvent) {
+    e.preventDefault();
+    if (!user) {
+      setAuthMode("login");
+      return;
+    }
+
+    const { data, error } = await supabase
+      .from("products")
+      .insert([
+        {
+          name: newProduct.name,
+          category: newProduct.category,
+          price_cents: Math.round(newProduct.price_cents * 100),
+          image_url: newProduct.image_url || "https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=1200&q=70",
+          badge: newProduct.badge || null,
+          rating: 4.5,
+          review_count: 0,
+        },
+      ])
+      .select();
+
+    if (error) {
+      alert("Failed to add product: " + error.message);
+    } else {
+      setToast("Product added successfully!");
+      setAddProductOpen(false);
+      setNewProduct({ name: "", category: "Men", price_cents: 0, image_url: "", badge: "" });
+      // Refresh products
+      const { data: productsData } = await supabase.from("products").select("*");
+      if (productsData) setProducts(productsData);
+    }
+  }
+
+  async function handleCheckout() {
+    if (!user) {
+      setAuthMode("login");
+      setCartOpen(false);
+      return;
+    }
+
+    const { data: order, error: orderError } = await supabase
+      .from("orders")
+      .insert({
+        user_id: user.id,
+        total_cents: totalCents,
+        shipping_address: { address: "123 Demo St", city: "Tech City" },
+        status: "processing",
+      })
+      .select()
+      .single();
+
+    if (orderError) {
+      alert("Checkout failed: " + orderError.message);
+      return;
+    }
+
+    const orderItems = cartLines.map((l) => ({
+      order_id: order.id,
+      product_id: l.productId,
+      quantity: l.qty,
+      price_at_purchase_cents: l.product.price_cents,
+    }));
+
+    const { error: itemsError } = await supabase.from("order_items").insert(orderItems);
+
+    if (itemsError) {
+      alert("Failed to save order items: " + itemsError.message);
+    } else {
+      setToast("Order placed successfully!");
+      setCart([]);
+      setCartOpen(false);
+      fetchOrders(user.id);
+      setView("orders");
+    }
+  }
 
   const categoryCounts = useMemo(() => {
-    const counts: Record<Exclude<Category, "All">, number> = {
-      Men: 0,
-      Women: 0,
-      Electronics: 0,
-      Home: 0,
-      Beauty: 0,
-    };
-    for (const p of PRODUCTS) counts[p.category] += 1;
+    const counts: Record<string, number> = {};
+    for (const p of products) {
+      counts[p.category] = (counts[p.category] || 0) + 1;
+    }
     return counts;
-  }, []);
+  }, [products]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return PRODUCTS.filter((p) => {
+    return products.filter((p) => {
       const matchesCategory = category === "All" ? true : p.category === category;
       const matchesQuery = q.length === 0 ? true : p.name.toLowerCase().includes(q);
       return matchesCategory && matchesQuery;
     });
-  }, [query, category]);
+  }, [query, category, products]);
 
   const sorted = useMemo(() => {
     const copy = [...filtered];
     copy.sort((a, b) => {
-      if (sort === "PriceLow") return a.priceCents - b.priceCents;
-      if (sort === "PriceHigh") return b.priceCents - a.priceCents;
-      if (sort === "Rating") return b.rating - a.rating;
-      // Featured: prioritize badge, then rating, then reviews
-      const score = (p: Product) =>
-        (p.badge === "Bestseller" ? 3 : p.badge === "Deal" ? 2 : p.badge === "New" ? 1 : 0) * 1000 +
-        p.rating * 100 +
-        Math.log10(p.reviewCount + 1) * 10;
-      return score(b) - score(a);
+      if (sort === "PriceLow") return a.price_cents - b.price_cents;
+      if (sort === "PriceHigh") return b.price_cents - a.price_cents;
+      if (sort === "Rating") return (Number(b.rating) || 0) - (Number(a.rating) || 0);
+      return 0;
     });
     return copy;
   }, [filtered, sort]);
@@ -666,7 +376,7 @@ export default function ShopNestUI() {
   const cartCount = useMemo(() => cart.reduce((sum, l) => sum + l.qty, 0), [cart]);
 
   const cartLines = useMemo(() => {
-    const byId = new Map(PRODUCTS.map((p) => [p.id, p] as const));
+    const byId = new Map(products.map((p) => [p.id, p] as const));
     return cart
       .map((l) => {
         const product = byId.get(l.productId);
@@ -674,10 +384,10 @@ export default function ShopNestUI() {
         return { ...l, product };
       })
       .filter((x): x is { productId: string; qty: number; product: Product } => Boolean(x));
-  }, [cart]);
+  }, [cart, products]);
 
   const subtotalCents = useMemo(
-    () => cartLines.reduce((sum, l) => sum + l.product.priceCents * l.qty, 0),
+    () => cartLines.reduce((sum, l) => sum + l.product.price_cents * l.qty, 0),
     [cartLines]
   );
 
@@ -695,8 +405,7 @@ export default function ShopNestUI() {
       return [...prev, { productId, qty: 1 }];
     });
     setToast("Added to cart");
-    window.clearTimeout((addToCart as unknown as { _t?: number })._t);
-    (addToCart as unknown as { _t?: number })._t = window.setTimeout(() => setToast(null), 1600);
+    setTimeout(() => setToast(null), 2000);
   }
 
   function updateQty(productId: string, nextQty: number) {
@@ -706,551 +415,665 @@ export default function ShopNestUI() {
     });
   }
 
+  if (loading) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-slate-50">
+        <motion.div 
+          animate={{ rotate: 360 }}
+          transition={{ repeat: Infinity, duration: 1, ease: "linear" }}
+          className="h-12 w-12 rounded-full border-4 border-indigo-600 border-t-transparent" 
+        />
+      </div>
+    );
+  }
+
   return (
-    <div className="relative min-h-screen bg-slate-50 text-slate-900">
-      {/* Backdrop */}
-      <div className="pointer-events-none absolute inset-0 -z-10">
-        <div className="absolute inset-x-0 top-0 h-[560px] bg-[radial-gradient(900px_520px_at_50%_0%,rgba(56,189,248,0.25),rgba(99,102,241,0.18),transparent_70%)]" />
-        <div className="absolute inset-x-0 top-[320px] h-[560px] bg-[radial-gradient(800px_520px_at_20%_20%,rgba(16,185,129,0.14),transparent_60%)]" />
-        <div className="absolute inset-x-0 top-[640px] h-[560px] bg-[radial-gradient(900px_520px_at_80%_0%,rgba(168,85,247,0.14),transparent_65%)]" />
+    <div className="relative min-h-screen bg-[#F8FAFC] text-slate-900 selection:bg-indigo-100 selection:text-indigo-900">
+      {/* Auth Modal */}
+      <AnimatePresence>
+        {authMode && (
+          <>
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setAuthMode(null)}
+              className="fixed inset-0 z-[60] bg-slate-900/40 backdrop-blur-sm"
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.9 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.9 }}
+              className="fixed inset-0 z-[70] flex items-center justify-center p-4 pointer-events-none"
+            >
+              <div className="w-full max-w-md bg-white rounded-[2.5rem] p-8 shadow-2xl border border-slate-100 pointer-events-auto">
+                <div className="flex justify-between items-center mb-6">
+                  <h2 className="text-2xl font-black text-slate-900">
+                    {authMode === "login" ? "Welcome Back" : "Create Account"}
+                  </h2>
+                  <button onClick={() => setAuthMode(null)} className="p-2 hover:bg-slate-100 rounded-full transition-colors">
+                    <X size={20} className="text-slate-400" />
+                  </button>
+                </div>
+                <form onSubmit={handleAuth} className="space-y-4">
+                  {authMode === "register" && (
+                    <>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1.5 ml-1">Full Name</label>
+                        <input
+                          type="text"
+                          required
+                          value={fullName}
+                          onChange={(e) => setFullName(e.target.value)}
+                          className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none focus:bg-white focus:ring-4 focus:ring-indigo-500/10 focus:border-indigo-500/50 transition-all"
+                          placeholder="John Doe"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1.5 ml-1">Mobile Number</label>
+                        <input
+                          type="tel"
+                          required
+                          value={mobileNumber}
+                          onChange={(e) => setMobileNumber(e.target.value)}
+                          className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none focus:bg-white focus:ring-4 focus:ring-indigo-500/10 focus:border-indigo-500/50 transition-all"
+                          placeholder="+91 98765 43210"
+                        />
+                      </div>
+                    </>
+                  )}
+                  <div>
+                    <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1.5 ml-1">Email Address</label>
+                    <input
+                      type="email"
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none focus:bg-white focus:ring-4 focus:ring-indigo-500/10 focus:border-indigo-500/50 transition-all"
+                      placeholder="name@example.com"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1.5 ml-1">Password</label>
+                    <input
+                      type="password"
+                      required
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none focus:bg-white focus:ring-4 focus:ring-indigo-500/10 focus:border-indigo-500/50 transition-all"
+                      placeholder="••••••••"
+                    />
+                  </div>
+                  <button
+                    disabled={authLoading}
+                    className="w-full rounded-2xl bg-indigo-600 py-4 text-sm font-bold text-white shadow-xl shadow-indigo-100 transition-all hover:bg-indigo-700 hover:-translate-y-0.5 active:translate-y-0 disabled:opacity-50"
+                  >
+                    {authLoading ? "Processing..." : authMode === "login" ? "Sign In" : "Register"}
+                  </button>
+                </form>
+                <div className="mt-6 text-center">
+                  <button
+                    onClick={() => setAuthMode(authMode === "login" ? "register" : "login")}
+                    className="text-sm font-bold text-slate-500 hover:text-indigo-600 transition-colors"
+                  >
+                    {authMode === "login" ? "Don't have an account? Register" : "Already have an account? Sign In"}
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
+
+      {/* Add Product Modal */}
+      <AnimatePresence>
+        {addProductOpen && (
+          <>
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setAddProductOpen(false)}
+              className="fixed inset-0 z-[60] bg-slate-900/40 backdrop-blur-sm"
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 20 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 20 }}
+              className="fixed left-1/2 top-1/2 z-[70] w-full max-w-md -translate-x-1/2 -translate-y-1/2 px-4"
+            >
+              <div className="rounded-[2.5rem] bg-white p-8 shadow-2xl border border-slate-100">
+                <div className="flex justify-between items-center mb-6">
+                  <h2 className="text-2xl font-black text-slate-900">Add New Product</h2>
+                  <button onClick={() => setAddProductOpen(false)} className="p-2 hover:bg-slate-100 rounded-full transition-colors">
+                    <X size={20} className="text-slate-400" />
+                  </button>
+                </div>
+                <form onSubmit={handleAddProduct} className="space-y-4">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1.5 ml-1">Product Name</label>
+                    <input
+                      type="text"
+                      required
+                      value={newProduct.name}
+                      onChange={(e) => setNewProduct({ ...newProduct, name: e.target.value })}
+                      className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none focus:bg-white focus:ring-4 focus:ring-indigo-500/10 focus:border-indigo-500/50 transition-all"
+                      placeholder="e.g. Wireless Earbuds"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1.5 ml-1">Category</label>
+                      <select
+                        value={newProduct.category}
+                        onChange={(e) => setNewProduct({ ...newProduct, category: e.target.value as Category })}
+                        className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none focus:bg-white focus:ring-4 focus:ring-indigo-500/10 focus:border-indigo-500/50 transition-all"
+                      >
+                        {["Men", "Women", "Electronics", "Home", "Beauty"].map(c => (
+                          <option key={c} value={c}>{c}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1.5 ml-1">Price (INR)</label>
+                      <input
+                        type="number"
+                        required
+                        value={newProduct.price_cents || ""}
+                        onChange={(e) => setNewProduct({ ...newProduct, price_cents: Number(e.target.value) })}
+                        className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none focus:bg-white focus:ring-4 focus:ring-indigo-500/10 focus:border-indigo-500/50 transition-all"
+                        placeholder="999"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1.5 ml-1">Image URL</label>
+                    <input
+                      type="url"
+                      value={newProduct.image_url}
+                      onChange={(e) => setNewProduct({ ...newProduct, image_url: e.target.value })}
+                      className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none focus:bg-white focus:ring-4 focus:ring-indigo-500/10 focus:border-indigo-500/50 transition-all"
+                      placeholder="https://images.unsplash.com/..."
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1.5 ml-1">Badge (Optional)</label>
+                    <input
+                      type="text"
+                      value={newProduct.badge}
+                      onChange={(e) => setNewProduct({ ...newProduct, badge: e.target.value })}
+                      className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none focus:bg-white focus:ring-4 focus:ring-indigo-500/10 focus:border-indigo-500/50 transition-all"
+                      placeholder="e.g. New, Bestseller"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="w-full rounded-2xl bg-indigo-600 py-4 text-sm font-bold text-white shadow-xl shadow-indigo-100 transition-all hover:bg-indigo-700 hover:-translate-y-0.5 active:translate-y-0"
+                  >
+                    Add Product
+                  </button>
+                </form>
+              </div>
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
+
+      {/* Background Elements */}
+      <div className="fixed inset-0 -z-10 overflow-hidden pointer-events-none">
+        <div className="absolute -top-[10%] -left-[10%] w-[40%] h-[40%] rounded-full bg-indigo-500/5 blur-[120px]" />
+        <div className="absolute top-[20%] -right-[5%] w-[30%] h-[30%] rounded-full bg-sky-500/5 blur-[100px]" />
+        <div className="absolute bottom-[10%] left-[20%] w-[25%] h-[25%] rounded-full bg-fuchsia-500/5 blur-[100px]" />
       </div>
 
-      <header className="sticky top-0 z-30 border-b border-slate-200/70 bg-white/80 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3 sm:py-4">
-          <a href="#" className="flex items-center gap-2 rounded-xl px-2 py-1" aria-label="ShopNest Home">
-            <div className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-sky-500 via-indigo-500 to-fuchsia-500 shadow-[0_16px_50px_rgba(79,70,229,0.18)]">
-              <span className="text-sm font-black text-white">SN</span>
-            </div>
-            <div className="leading-tight">
-              <div className="text-sm font-semibold tracking-wide text-slate-900">ShopNest</div>
-              <div className="text-[11px] text-slate-600">Fast checkout • Live tracking</div>
-            </div>
-          </a>
-
-          <nav className="hidden items-center gap-1 md:flex">
-            {[
-              { label: "Shop", href: "#shop" },
-              { label: "Deals", href: "#deals" },
-              { label: "Orders", href: "#orders" },
-              { label: "Support", href: "#support" },
-            ].map((l) => (
-              <a
-                key={l.label}
-                href={l.href}
-                className="rounded-xl px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40"
-              >
-                {l.label}
-              </a>
-            ))}
-          </nav>
-
-          <div className="ml-auto flex flex-1 items-center justify-end gap-2 sm:gap-3">
-            <div className="relative hidden w-full max-w-md sm:block">
-              <div className="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-slate-400">
-                <svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor" aria-hidden="true">
-                  <path d="M10 18a8 8 0 1 1 5.293-14.293A8 8 0 0 1 10 18Zm11 3-6-6 1.414-1.414 6 6L21 21Z" />
-                </svg>
+      <header 
+        className={cn(
+          "sticky top-0 z-40 transition-all duration-300",
+          isScrolled ? "bg-white/80 backdrop-blur-xl border-b border-slate-200/50 py-2 shadow-sm" : "bg-transparent py-4"
+        )}
+      >
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div className="flex items-center justify-between gap-4">
+            <button onClick={() => setView("shop")} className="flex items-center gap-2.5 group">
+              <div className="relative h-10 w-10 overflow-hidden rounded-xl bg-indigo-600 shadow-lg shadow-indigo-200 transition-transform group-hover:scale-105">
+                <div className="absolute inset-0 bg-gradient-to-br from-indigo-500 to-indigo-700" />
+                <ShoppingBag className="absolute inset-0 m-auto h-5 w-5 text-white" />
               </div>
-              <input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search products, brands and more…"
-                className="w-full rounded-2xl border border-slate-200 bg-white px-10 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 outline-none shadow-sm focus:border-indigo-300 focus:ring-4 focus:ring-indigo-100"
-              />
+              <div className="hidden sm:block text-left">
+                <span className="text-lg font-bold tracking-tight text-slate-900">ShopNest</span>
+                <p className="text-[10px] font-medium text-slate-500 uppercase tracking-wider">Premium Store</p>
+              </div>
+            </button>
+
+            <nav className="hidden md:flex items-center gap-6 mx-8">
+              <button onClick={() => setView("shop")} className={cn("text-sm font-bold transition-colors", view === "shop" ? "text-indigo-600" : "text-slate-500 hover:text-slate-900")}>Shop</button>
+              <button onClick={() => setView("orders")} className={cn("text-sm font-bold transition-colors", view === "orders" ? "text-indigo-600" : "text-slate-500 hover:text-slate-900")}>Orders</button>
+            </nav>
+
+            <div className="flex-1 max-w-xl hidden md:block">
+              <div className="relative group">
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 transition-colors group-focus-within:text-indigo-500" />
+                <input
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Search for products..."
+                  className="w-full rounded-full border border-slate-200 bg-white/50 py-2.5 pl-10 pr-4 text-sm outline-none transition-all focus:bg-white focus:ring-4 focus:ring-indigo-500/10 focus:border-indigo-500/50"
+                />
+              </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setCartOpen(true)}
-              className="relative inline-flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-900 shadow-sm hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40"
-              aria-label="Open cart"
-            >
-              <svg viewBox="0 0 24 24" className="h-5 w-5 text-slate-800" fill="currentColor" aria-hidden="true">
-                <path d="M7 18a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm10 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4ZM6.2 6h15.3a1 1 0 0 1 .98 1.2l-1.5 7a1 1 0 0 1-.98.8H8a1 1 0 0 1-.97-.76L5.28 3.5H2a1 1 0 1 1 0-2h4a1 1 0 0 1 .97.76L7.75 6Z" />
-              </svg>
-              <span className="hidden sm:inline">Cart</span>
-              {cartCount > 0 && (
-                <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-indigo-600 px-1 text-[11px] font-black text-white">
-                  {cartCount}
-                </span>
+            <div className="flex items-center gap-2 sm:gap-4">
+              <button className="p-2 text-slate-600 hover:bg-slate-100 rounded-full transition-colors md:hidden">
+                <Search size={20} />
+              </button>
+              
+              {user && (
+                <button
+                  onClick={() => setAddProductOpen(true)}
+                  className="hidden lg:flex items-center gap-2 rounded-full bg-emerald-50 border border-emerald-100 px-4 py-2 text-sm font-semibold text-emerald-700 shadow-sm transition-all hover:bg-emerald-100 active:scale-95"
+                >
+                  <Plus size={18} />
+                  <span>Sell</span>
+                </button>
               )}
-            </button>
 
-            <button
-              type="button"
-              className="hidden rounded-2xl bg-gradient-to-r from-indigo-600 via-sky-600 to-fuchsia-600 px-3 py-2 text-sm font-semibold text-white shadow-[0_18px_50px_rgba(79,70,229,0.18)] hover:brightness-110 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40 sm:inline-flex"
-            >
-              Sign in
-            </button>
+              <button
+                onClick={() => setCartOpen(true)}
+                className="group relative flex items-center gap-2 rounded-full bg-white border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm transition-all hover:border-indigo-200 hover:bg-indigo-50/30 active:scale-95"
+              >
+                <ShoppingCart size={18} className="text-slate-600 group-hover:text-indigo-600 transition-colors" />
+                <span className="hidden sm:inline">Cart</span>
+                {cartCount > 0 && (
+                  <span className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-indigo-600 text-[10px] font-bold text-white ring-2 ring-white">
+                    {cartCount}
+                  </span>
+                )}
+              </button>
+
+              {user ? (
+                <div className="flex items-center gap-3">
+                  <div className="hidden sm:block text-right">
+                    <p className="text-xs font-bold text-slate-900">{user.email}</p>
+                    <button onClick={handleSignOut} className="text-[10px] font-bold text-rose-500 uppercase tracking-wider hover:text-rose-600">Sign Out</button>
+                  </div>
+                  <div className="h-9 w-9 rounded-full bg-indigo-100 flex items-center justify-center text-indigo-600 font-bold text-sm">
+                    {user.email?.[0].toUpperCase()}
+                  </div>
+                </div>
+              ) : (
+                <button 
+                  onClick={() => setAuthMode("login")} 
+                  className="hidden sm:flex items-center justify-center rounded-full bg-slate-900 px-5 py-2 text-sm font-bold text-white transition-all hover:bg-slate-800 active:scale-95"
+                >
+                  Sign In
+                </button>
+              )}
+              
+              <button className="p-2 text-slate-600 hover:bg-slate-100 rounded-full transition-colors sm:hidden">
+                <Menu size={20} />
+              </button>
+            </div>
           </div>
-        </div>
-
-        {/* Mobile search */}
-        <div className="mx-auto max-w-6xl px-4 pb-3 sm:hidden">
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search products…"
-            className="w-full rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 outline-none shadow-sm focus:border-indigo-300 focus:ring-4 focus:ring-indigo-100"
-          />
         </div>
       </header>
 
-      <section className="mx-auto max-w-6xl px-4 pb-12 pt-8 sm:pt-12">
-        <div className="grid gap-8 lg:grid-cols-[1.2fr_0.8fr] lg:items-start">
-          {/* Hero + filters */}
-          <div className="relative overflow-hidden rounded-3xl border border-slate-200 bg-white p-6 text-slate-900 shadow-[0_30px_90px_rgba(15,23,42,0.10)]">
-            <div className="pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full bg-sky-200/60 blur-3xl" />
-            <div className="pointer-events-none absolute -left-20 bottom-[-60px] h-64 w-64 rounded-full bg-fuchsia-200/50 blur-3xl" />
+      <main className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-8">
+        {view === "shop" ? (
+          <>
+            {/* Hero Section */}
+            <section className="relative mb-12 overflow-hidden rounded-[2.5rem] bg-slate-900 px-8 py-16 text-white shadow-2xl shadow-slate-200">
+              <div className="absolute inset-0 -z-10">
+                <Image 
+                  src="https://images.unsplash.com/photo-1441986300917-64674bd600d8?auto=format&fit=crop&w=2000&q=80" 
+                  alt="Hero background" 
+                  fill 
+                  className="object-cover opacity-40"
+                />
+                <div className="absolute inset-0 bg-gradient-to-r from-slate-900 via-slate-900/80 to-transparent" />
+              </div>
+              
+              <div className="max-w-2xl">
+                <motion.div 
+                  initial={{ opacity: 0, y: 20 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.5 }}
+                >
+                  <Badge variant="indigo">New Season Arrival</Badge>
+                  <h1 className="mt-6 text-4xl font-black tracking-tight sm:text-6xl">
+                    Elevate Your <span className="text-indigo-400">Lifestyle</span> Essentials.
+                  </h1>
+                  <p className="mt-6 text-lg text-slate-300 leading-relaxed">
+                    Discover our curated collection of premium goods, from cutting-edge electronics to timeless fashion. Quality guaranteed.
+                  </p>
+                  <div className="mt-10 flex flex-wrap gap-4">
+                    <button className="rounded-full bg-white px-8 py-4 text-sm font-bold text-slate-900 transition-all hover:bg-indigo-50 hover:scale-105 active:scale-95">
+                      Shop Collection
+                    </button>
+                    <button className="rounded-full bg-white/10 backdrop-blur-md border border-white/20 px-8 py-4 text-sm font-bold text-white transition-all hover:bg-white/20">
+                      View Deals
+                    </button>
+                  </div>
+                </motion.div>
+              </div>
+            </section>
 
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-              <div>
-                <div className="inline-flex items-center gap-2 rounded-full bg-slate-50 px-3 py-1 text-xs font-semibold text-slate-700 ring-1 ring-slate-200">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                  New catalog • Checkout-ready UX • Tracking UI
+            {/* Features */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-16">
+              {[
+                { icon: Truck, title: "Free Shipping", desc: "On all orders over ₹4,999" },
+                { icon: ShieldCheck, title: "Secure Payment", desc: "100% protected transactions" },
+                { icon: Clock, title: "24/7 Support", desc: "Dedicated customer assistance" },
+              ].map((f, i) => (
+                <div key={i} className="flex items-center gap-4 p-6 rounded-3xl bg-white border border-slate-100 shadow-sm">
+                  <div className="flex-shrink-0 h-12 w-12 rounded-2xl bg-indigo-50 flex items-center justify-center text-indigo-600">
+                    <f.icon size={24} />
+                  </div>
+                  <div>
+                    <h3 className="font-bold text-slate-900">{f.title}</h3>
+                    <p className="text-sm text-slate-500">{f.desc}</p>
+                  </div>
                 </div>
-                <h1 className="mt-3 text-balance text-3xl font-black tracking-tight sm:text-4xl">
-                  Premium shopping,{" "}
-                  <span className="bg-gradient-to-r from-indigo-600 via-sky-600 to-fuchsia-600 bg-clip-text text-transparent">
-                    designed to convert
-                  </span>
-                  .
-                </h1>
-                <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
-                  A modern storefront with fast search, delightful product cards, and a cart flow built
-                  for a production-ready checkout experience.
-                </p>
+              ))}
+            </div>
 
-                <div className="mt-4 flex flex-wrap items-center gap-2">
-                  <Pill tone="success">Free delivery over {formatPrice(499900)}</Pill>
-                  <Pill tone="info">Easy returns</Pill>
-                  <Pill>24×7 support</Pill>
-                </div>
+            {/* Filters & Sorting */}
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 mb-10">
+              <div className="flex items-center gap-2 overflow-x-auto pb-2 lg:pb-0 no-scrollbar">
+                {(["All", "Men", "Women", "Electronics", "Home", "Beauty"] as Category[]).map((c) => (
+                  <button
+                    key={c}
+                    onClick={() => setCategory(c)}
+                    className={cn(
+                      "whitespace-nowrap rounded-full px-6 py-2.5 text-sm font-bold transition-all active:scale-95",
+                      category === c 
+                        ? "bg-indigo-600 text-white shadow-lg shadow-indigo-100" 
+                        : "bg-white text-slate-600 border border-slate-200 hover:border-indigo-200 hover:text-indigo-600"
+                    )}
+                  >
+                    {c}
+                  </button>
+                ))}
               </div>
 
-              <div className="flex flex-col gap-2 sm:items-end">
-                <div className="text-xs font-semibold text-slate-600">Sort by</div>
+              <div className="flex items-center gap-3">
+                <span className="text-sm font-bold text-slate-500">Sort by:</span>
                 <select
                   value={sort}
                   onChange={(e) => setSort(e.target.value as SortKey)}
-                  className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-900 outline-none shadow-sm hover:bg-slate-50 focus:border-indigo-300 focus:ring-4 focus:ring-indigo-100 sm:w-56"
+                  className="rounded-full border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 outline-none focus:ring-4 focus:ring-indigo-500/10 focus:border-indigo-500/50"
                 >
                   <option value="Featured">Featured</option>
-                  <option value="PriceLow">Price: Low → High</option>
-                  <option value="PriceHigh">Price: High → Low</option>
+                  <option value="PriceLow">Price: Low to High</option>
+                  <option value="PriceHigh">Price: High to Low</option>
                   <option value="Rating">Top Rated</option>
                 </select>
               </div>
             </div>
 
-            <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center">
-              <div className="flex flex-wrap gap-2">
-                {(Array.from(["All", "Men", "Women", "Electronics", "Home", "Beauty"]) as Category[]).map(
-                  (c) => {
-                    const active = c === category;
-                    const count =
-                      c === "All"
-                        ? PRODUCTS.length
-                        : categoryCounts[c as Exclude<Category, "All">] ?? 0;
+            {/* Product Grid with Empty State Check */}
+            {products.length === 0 ? (
+              <div className="py-20 text-center">
+                <div className="h-16 w-16 bg-slate-100 rounded-full flex items-center justify-center mx-auto mb-4">
+                  <Search className="text-slate-400" />
+                </div>
+                <h3 className="text-lg font-bold text-slate-900">No products found</h3>
+                <p className="text-sm text-slate-500">We couldn't load the catalog. Please try refreshing.</p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-8">
+                <AnimatePresence mode="popLayout">
+                  {sorted.map((p) => (
+                    <motion.article
+                      layout
+                      initial={{ opacity: 0, scale: 0.9 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.9 }}
+                      key={p.id}
+                      className="group relative flex flex-col rounded-[2rem] bg-white p-3 border border-slate-100 shadow-sm transition-all hover:shadow-xl hover:shadow-slate-200/50"
+                    >
+                      <div className="relative aspect-[4/5] overflow-hidden rounded-[1.5rem] bg-slate-50">
+                        <Image
+                          src={p.image_url}
+                          alt={p.name}
+                          fill
+                          unoptimized
+                          className="object-cover transition-transform duration-700 group-hover:scale-110"
+                          sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 25vw"
+                        />
+                        <div className="absolute top-3 left-3 flex flex-col gap-2">
+                          {p.badge && (
+                            <Badge variant={p.badge === "Deal" ? "amber" : p.badge === "New" ? "emerald" : "indigo"}>
+                              {p.badge}
+                            </Badge>
+                          )}
+                        </div>
+                        <button className="absolute top-3 right-3 h-9 w-9 rounded-full bg-white/80 backdrop-blur-md flex items-center justify-center text-slate-400 hover:text-rose-500 transition-colors shadow-sm">
+                          <Heart size={18} />
+                        </button>
+                      </div>
 
-                    return (
-                      <button
-                        key={c}
-                        type="button"
-                        onClick={() => setCategory(c)}
-                        className={[
-                          "group rounded-2xl px-3 py-2 text-sm font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40",
-                          active
-                            ? "bg-slate-900 text-white"
-                            : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50",
-                        ].join(" ")}
-                        aria-pressed={active}
-                      >
-                        <span className="inline-flex items-center gap-2">
-                          {c}
-                          <span
-                            className={[
-                              "rounded-full px-2 py-0.5 text-[11px] font-black",
-                              active ? "bg-white/15 text-white" : "bg-slate-100 text-slate-600",
-                            ].join(" ")}
+                      <div className="flex flex-col flex-1 p-3">
+                        <div className="flex items-start justify-between gap-2 mb-1">
+                          <h3 className="font-bold text-slate-900 line-clamp-1 group-hover:text-indigo-600 transition-colors">{p.name}</h3>
+                        </div>
+                        <p className="text-xs font-medium text-slate-400 mb-3">{p.category}</p>
+                        
+                        <div className="flex items-center gap-2 mb-4">
+                          <Stars rating={Number(p.rating) || 0} />
+                          <span className="text-xs font-bold text-slate-400">({p.review_count})</span>
+                        </div>
+
+                        <div className="mt-auto flex items-center justify-between gap-4">
+                          <span className="text-lg font-black text-slate-900">{formatPrice(p.price_cents)}</span>
+                          <button
+                            onClick={() => addToCart(p.id)}
+                            className="h-10 w-10 rounded-xl bg-slate-900 text-white flex items-center justify-center transition-all hover:bg-indigo-600 hover:scale-105 active:scale-95 shadow-md shadow-slate-200"
                           >
-                            {count}
-                          </span>
-                        </span>
+                            <Plus size={20} />
+                          </button>
+                        </div>
+                      </div>
+                    </motion.article>
+                  ))}
+                </AnimatePresence>
+              </div>
+            )}
+          </>
+        ) : (
+          <div className="max-w-4xl mx-auto">
+            <div className="mb-8">
+              <h1 className="text-3xl font-black text-slate-900">Your Orders</h1>
+              <p className="text-slate-500 mt-1">Track and manage your recent purchases.</p>
+            </div>
+
+            {orders.length === 0 ? (
+              <div className="bg-white rounded-[2rem] p-12 text-center border border-slate-100 shadow-sm">
+                <div className="h-20 w-20 rounded-full bg-slate-50 flex items-center justify-center mx-auto mb-4">
+                  <ShoppingBag size={32} className="text-slate-300" />
+                </div>
+                <h3 className="text-lg font-bold text-slate-900">No orders yet</h3>
+                <p className="text-sm text-slate-500 mt-1">When you buy something, it will appear here.</p>
+                <button onClick={() => setView("shop")} className="mt-6 rounded-full bg-indigo-600 px-8 py-3 text-sm font-bold text-white hover:bg-indigo-700 transition-all">Start Shopping</button>
+              </div>
+            ) : (
+              <div className="space-y-6">
+                {orders.map((order) => (
+                  <div key={order.id} className="bg-white rounded-[2rem] border border-slate-100 shadow-sm overflow-hidden">
+                    <div className="px-6 py-4 bg-slate-50/50 border-b border-slate-100 flex flex-wrap items-center justify-between gap-4">
+                      <div className="flex gap-6">
+                        <div>
+                          <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Order ID</p>
+                          <p className="text-xs font-bold text-slate-900">#{order.id.slice(0, 8)}</p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Date</p>
+                          <p className="text-xs font-bold text-slate-900">{new Date(order.created_at!).toLocaleDateString()}</p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Total</p>
+                          <p className="text-xs font-bold text-indigo-600">{formatPrice(order.total_cents)}</p>
+                        </div>
+                      </div>
+                      <Badge variant="indigo">{order.status.toUpperCase()}</Badge>
+                    </div>
+                    <div className="p-6 space-y-4">
+                      {order.order_items.map((item) => (
+                        <div key={item.id} className="flex items-center gap-4">
+                          <div className="h-16 w-16 relative rounded-xl overflow-hidden bg-slate-50 border border-slate-100">
+                            {item.products?.image_url && <Image src={item.products.image_url} alt={item.products.name} fill unoptimized className="object-cover" />}
+                          </div>
+                          <div className="flex-1">
+                            <h4 className="text-sm font-bold text-slate-900">{item.products?.name}</h4>
+                            <p className="text-xs text-slate-500">Qty: {item.quantity} • {formatPrice(item.price_at_purchase_cents)} each</p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </main>
+
+      {/* Cart Drawer */}
+      <AnimatePresence>
+        {cartOpen && (
+          <>
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setCartOpen(false)}
+              className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm"
+            />
+            <motion.aside
+              initial={{ x: "100%" }}
+              animate={{ x: 0 }}
+              exit={{ x: "100%" }}
+              transition={{ type: "spring", damping: 25, stiffness: 200 }}
+              className="fixed right-0 top-0 z-50 h-full w-full max-w-md bg-white shadow-2xl"
+            >
+              <div className="flex h-full flex-col">
+                <div className="flex items-center justify-between border-b border-slate-100 px-6 py-5">
+                  <div>
+                    <h2 className="text-xl font-black text-slate-900">Your Cart</h2>
+                    <p className="text-sm font-medium text-slate-500">{cartCount} items selected</p>
+                  </div>
+                  <button
+                    onClick={() => setCartOpen(false)}
+                    className="h-10 w-10 rounded-full bg-slate-50 flex items-center justify-center text-slate-400 hover:text-slate-900 transition-colors"
+                  >
+                    <X size={20} />
+                  </button>
+                </div>
+
+                <div className="flex-1 overflow-y-auto px-6 py-6 no-scrollbar">
+                  {cartLines.length === 0 ? (
+                    <div className="flex flex-col items-center justify-center h-full text-center">
+                      <div className="h-20 w-20 rounded-full bg-slate-50 flex items-center justify-center mb-4">
+                        <ShoppingBag size={32} className="text-slate-300" />
+                      </div>
+                      <h3 className="text-lg font-bold text-slate-900">Your cart is empty</h3>
+                      <p className="text-sm text-slate-500 mt-1">Looks like you haven't added anything yet.</p>
+                      <button 
+                        onClick={() => setCartOpen(false)}
+                        className="mt-6 rounded-full bg-indigo-600 px-8 py-3 text-sm font-bold text-white hover:bg-indigo-700 transition-all"
+                      >
+                        Start Shopping
                       </button>
-                    );
-                  }
+                    </div>
+                  ) : (
+                    <div className="space-y-6">
+                      {cartLines.map((l) => (
+                        <div key={l.productId} className="flex gap-4">
+                          <div className="relative h-24 w-24 flex-shrink-0 overflow-hidden rounded-2xl bg-slate-50 border border-slate-100">
+                            <Image src={l.product.image_url} alt={l.product.name} fill unoptimized className="object-cover" />
+                          </div>
+                          <div className="flex flex-1 flex-col">
+                            <div className="flex justify-between gap-2">
+                              <h4 className="text-sm font-bold text-slate-900 line-clamp-1">{l.product.name}</h4>
+                              <span className="text-sm font-black text-slate-900">{formatPrice(l.product.price_cents * l.qty)}</span>
+                            </div>
+                            <p className="text-xs font-medium text-slate-400 mt-0.5">{l.product.category}</p>
+                            
+                            <div className="mt-auto flex items-center justify-between">
+                              <div className="flex items-center gap-1 rounded-lg border border-slate-200 p-1">
+                                <button
+                                  onClick={() => updateQty(l.productId, l.qty - 1)}
+                                  className="h-7 w-7 rounded-md flex items-center justify-center hover:bg-slate-50 text-slate-500"
+                                >
+                                  <Minus size={14} />
+                                </button>
+                                <span className="w-8 text-center text-xs font-bold text-slate-900">{l.qty}</span>
+                                <button
+                                  onClick={() => updateQty(l.productId, l.qty + 1)}
+                                  className="h-7 w-7 rounded-md flex items-center justify-center hover:bg-slate-50 text-slate-500"
+                                >
+                                  <Plus size={14} />
+                                </button>
+                              </div>
+                              <button
+                                onClick={() => updateQty(l.productId, 0)}
+                                className="text-xs font-bold text-rose-500 hover:text-rose-600"
+                              >
+                                Remove
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {cartLines.length > 0 && (
+                  <div className="border-t border-slate-100 bg-slate-50/50 px-6 py-8">
+                    <div className="space-y-3 mb-6">
+                      <div className="flex justify-between text-sm font-medium text-slate-500">
+                        <span>Subtotal</span>
+                        <span className="text-slate-900">{formatPrice(subtotalCents)}</span>
+                      </div>
+                      <div className="flex justify-between text-sm font-medium text-slate-500">
+                        <span>Shipping</span>
+                        <span>{shippingCents === 0 ? "FREE" : formatPrice(shippingCents)}</span>
+                      </div>
+                      <div className="pt-3 border-t border-slate-200 flex justify-between items-end">
+                        <span className="text-base font-bold text-slate-900">Total</span>
+                        <span className="text-2xl font-black text-indigo-600">{formatPrice(totalCents)}</span>
+                      </div>
+                    </div>
+                    <button 
+                      onClick={handleCheckout}
+                      className="w-full rounded-2xl bg-slate-900 py-4 text-sm font-bold text-white shadow-xl shadow-slate-200 transition-all hover:bg-slate-800 hover:-translate-y-0.5 active:translate-y-0"
+                    >
+                      Checkout Now
+                    </button>
+                  </div>
                 )}
               </div>
+            </motion.aside>
+          </>
+        )}
+      </AnimatePresence>
 
-              <div className="sm:ml-auto">
-                <button
-                  type="button"
-                  className="w-full rounded-2xl bg-gradient-to-r from-indigo-600 via-sky-600 to-fuchsia-600 px-4 py-2.5 text-sm font-semibold text-white shadow-[0_18px_50px_rgba(79,70,229,0.18)] hover:brightness-110 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40 sm:w-auto"
-                  onClick={() => document.getElementById("shop")?.scrollIntoView({ behavior: "smooth" })}
-                >
-                  Browse products
-                </button>
-              </div>
+      {/* Toast Notification */}
+      <AnimatePresence>
+        {toast && (
+          <motion.div
+            initial={{ opacity: 0, y: 50, x: "-50%" }}
+            animate={{ opacity: 1, y: 0, x: "-50%" }}
+            exit={{ opacity: 0, y: 20, x: "-50%" }}
+            className="fixed bottom-8 left-1/2 z-50 flex items-center gap-3 rounded-2xl bg-slate-900 px-6 py-4 text-sm font-bold text-white shadow-2xl"
+          >
+            <div className="h-5 w-5 rounded-full bg-emerald-500 flex items-center justify-center">
+              <Plus size={12} />
             </div>
-          </div>
-
-          {/* Summary card */}
-          <aside className="rounded-3xl border border-slate-200 bg-white p-6 text-slate-900 shadow-[0_30px_80px_rgba(15,23,42,0.08)]">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <div className="text-sm font-semibold text-slate-700">Today’s Highlights</div>
-                <div className="mt-1 text-2xl font-black">Top picks for you</div>
-                <div className="mt-2 text-sm text-slate-600">
-                  Curated discovery + cart patterns. Next step: full checkout and orders.
-                </div>
-              </div>
-              <div className="rounded-2xl bg-slate-50 p-3 ring-1 ring-slate-200">
-                <svg viewBox="0 0 24 24" className="h-6 w-6 text-indigo-600" fill="currentColor" aria-hidden="true">
-                  <path d="M3 13a9 9 0 1 1 18 0v8a1 1 0 0 1-1 1h-3v-7h-2v7H9v-7H7v7H4a1 1 0 0 1-1-1v-8Z" />
-                </svg>
-              </div>
-            </div>
-
-            <div className="mt-6 grid gap-3">
-              {[
-                {
-                  title: "Fast, modern UI",
-                  desc: "Premium layout + responsive interactions",
-                  tone: "bg-sky-50 text-sky-900 ring-sky-200",
-                },
-                {
-                  title: "Checkout-ready flow",
-                  desc: "Address → Delivery → Payment → Place order",
-                  tone: "bg-indigo-50 text-indigo-900 ring-indigo-200",
-                },
-                {
-                  title: "Delivery tracking UX",
-                  desc: "Timeline states + order details view",
-                  tone: "bg-emerald-50 text-emerald-900 ring-emerald-200",
-                },
-              ].map((x) => (
-                <div key={x.title} className={`rounded-2xl p-4 ring-1 ${x.tone}`}>
-                  <div className="text-sm font-bold">{x.title}</div>
-                  <div className="mt-1 text-sm opacity-90">{x.desc}</div>
-                </div>
-              ))}
-            </div>
-
-            <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-4">
-              <div className="flex items-center justify-between text-sm">
-                <span className="text-slate-600">Cart subtotal</span>
-                <span className="font-semibold">{formatPrice(subtotalCents)}</span>
-              </div>
-              <div className="mt-2 flex items-center justify-between text-sm">
-                <span className="text-slate-600">Shipping</span>
-                <span className="font-semibold">{shippingCents === 0 ? "Free" : formatPrice(shippingCents)}</span>
-              </div>
-              <div className="mt-3 h-px bg-slate-200" />
-              <div className="mt-3 flex items-center justify-between">
-                <span className="text-sm text-slate-600">Total</span>
-                <span className="text-lg font-black">{formatPrice(totalCents)}</span>
-              </div>
-              <button
-                type="button"
-                className="mt-4 w-full rounded-2xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40"
-                onClick={() => setCartOpen(true)}
-              >
-                Review cart
-              </button>
-            </div>
-          </aside>
-        </div>
-
-        {/* Deals */}
-        <div id="deals" className="mt-10">
-          <div className="flex items-end justify-between gap-3">
-            <div>
-              <h2 className="text-xl font-black text-slate-900">Deals you’ll love</h2>
-              <p className="text-sm text-slate-600">Limited-time picks with great value.</p>
-            </div>
-            <a
-              href="#shop"
-              className="rounded-xl px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40"
-            >
-              View all →
-            </a>
-          </div>
-
-          <div className="mt-4 grid gap-4 md:grid-cols-3">
-            {[
-              { title: "Free shipping", desc: `On orders over ${formatPrice(499900)}`, badge: "Limited" },
-              { title: "Extra 10% off", desc: "On select electronics", badge: "Today" },
-              { title: "Beauty essentials", desc: "Best sellers restocked", badge: "Hot" },
-            ].map((c) => (
-              <div
-                key={c.title}
-                className="relative overflow-hidden rounded-3xl border border-slate-200 bg-white p-5 shadow-[0_24px_70px_rgba(15,23,42,0.08)]"
-              >
-                <div className="pointer-events-none absolute -right-10 -top-10 h-40 w-40 rounded-full bg-sky-200/60 blur-2xl" />
-                <div className="inline-flex items-center gap-2 rounded-full bg-slate-50 px-3 py-1 text-xs font-black text-slate-700 ring-1 ring-slate-200">
-                  {c.badge}
-                </div>
-                <div className="mt-3 text-lg font-black">{c.title}</div>
-                <div className="mt-1 text-sm text-slate-600">{c.desc}</div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Product grid */}
-        <div id="shop" className="mt-10">
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-            <div>
-              <h2 className="text-xl font-black text-slate-900">Popular products</h2>
-              <p className="text-sm text-slate-600">Search, filter, sort, and add to cart.</p>
-            </div>
-
-            <div className="text-sm text-slate-600">
-              Showing <span className="font-semibold text-slate-900">{sorted.length}</span> of{" "}
-              <span className="font-semibold text-slate-900">{PRODUCTS.length}</span>
-            </div>
-          </div>
-
-          <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {sorted.map((p) => (
-              <article
-                key={p.id}
-                className="group overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-[0_24px_70px_rgba(15,23,42,0.08)] transition hover:-translate-y-0.5 hover:shadow-[0_30px_90px_rgba(15,23,42,0.12)]"
-              >
-                <div className="relative h-48 w-full">
-                  <Image
-                    src={p.imageUrl}
-                    alt={p.name}
-                    fill
-                    className="object-cover transition duration-500 group-hover:scale-[1.03]"
-                    sizes="(max-width: 1024px) 100vw, 33vw"
-                    priority={false}
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-white/0 via-white/0 to-white/0" />
-                  <div className="absolute left-3 top-3 flex items-center gap-2">
-                    <span className="rounded-full bg-white/85 px-2.5 py-1 text-xs font-semibold text-slate-800 ring-1 ring-black/5 backdrop-blur">
-                      {p.category}
-                    </span>
-                    {p.badge && (
-                      <span className="rounded-full bg-indigo-600/90 px-2.5 py-1 text-xs font-semibold text-white ring-1 ring-black/5 backdrop-blur">
-                        {p.badge}
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                <div className="p-5 text-slate-900">
-                  <div className="flex items-start justify-between gap-3">
-                    <h3 className="text-base font-bold leading-tight">{p.name}</h3>
-                    <div className="shrink-0 rounded-2xl bg-slate-50 px-3 py-1.5 text-sm font-black text-slate-900 ring-1 ring-slate-200">
-                      {formatPrice(p.priceCents)}
-                    </div>
-                  </div>
-
-                  <div className="mt-2 flex items-center justify-between gap-3 text-sm text-slate-600">
-                    <div className="flex items-center gap-2">
-                      <Stars rating={p.rating} />
-                      <span className="font-semibold text-slate-800">{p.rating.toFixed(1)}</span>
-                      <span className="text-slate-400">({p.reviewCount})</span>
-                    </div>
-                    <span className="text-slate-500">Fast delivery</span>
-                  </div>
-
-                  <div className="mt-4 flex items-center gap-2">
-                    <button
-                      type="button"
-                      className="flex-1 rounded-2xl bg-gradient-to-r from-indigo-600 via-sky-600 to-fuchsia-600 px-4 py-2.5 text-sm font-semibold text-white shadow-[0_18px_50px_rgba(79,70,229,0.18)] hover:brightness-110 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40"
-                      onClick={() => addToCart(p.id)}
-                    >
-                      Add to cart
-                    </button>
-                    <button
-                      type="button"
-                      className="rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40"
-                      aria-label="Add to wishlist (UI only)"
-                    >
-                      <svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor" aria-hidden="true">
-                        <path d="M12 21s-7-4.438-9.33-8.337C.764 9.25 2.466 5.8 6.08 5.2c1.86-.31 3.52.48 4.59 1.79 1.07-1.31 2.73-2.1 4.59-1.79 3.61.6 5.31 4.05 3.41 7.463C19 16.562 12 21 12 21Z" />
-                      </svg>
-                    </button>
-                  </div>
-                </div>
-              </article>
-            ))}
-          </div>
-        </div>
-
-        {/* Placeholder sections for later */}
-        <div id="orders" className="mt-14 rounded-3xl border border-slate-200 bg-white p-6 shadow-[0_24px_70px_rgba(15,23,42,0.06)]">
-          <div className="text-lg font-black text-slate-900">Orders</div>
-          <div className="mt-1 text-sm text-slate-600">
-            Next step will add: Orders page + Order details + Delivery tracking timeline.
-          </div>
-        </div>
-
-        <div id="support" className="mt-6 rounded-3xl border border-slate-200 bg-white p-6 shadow-[0_24px_70px_rgba(15,23,42,0.06)]">
-          <div className="text-lg font-black text-slate-900">Support</div>
-          <div className="mt-1 text-sm text-slate-600">
-            24×7 help center UI pattern (backend wiring later).
-          </div>
-        </div>
-
-        <footer className="mt-14 border-t border-slate-200 pt-8 text-slate-600">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="text-sm">
-              <span className="font-semibold text-slate-900">ShopNest</span> • Modern storefront UI (backend next)
-            </div>
-            <div className="flex flex-wrap gap-2 text-sm">
-              <a className="rounded-xl px-3 py-2 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40" href="#deals">
-                Deals
-              </a>
-              <a className="rounded-xl px-3 py-2 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40" href="#orders">
-                Orders
-              </a>
-              <a className="rounded-xl px-3 py-2 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40" href="#support">
-                Support
-              </a>
-            </div>
-          </div>
-        </footer>
-      </section>
-
-      {/* Toast */}
-      <div
-        className={[
-          "pointer-events-none fixed bottom-5 left-1/2 z-50 -translate-x-1/2 transition",
-          toast ? "opacity-100" : "opacity-0",
-        ].join(" ")}
-        aria-hidden={!toast}
-      >
-        <div className="rounded-2xl border border-slate-200 bg-white/90 px-4 py-2.5 text-sm font-semibold text-slate-900 shadow-[0_18px_60px_rgba(15,23,42,0.18)] backdrop-blur">
-          {toast ?? ""}
-        </div>
-      </div>
-
-      {/* Cart drawer */}
-      <div
-        className={["fixed inset-0 z-40 transition", cartOpen ? "pointer-events-auto" : "pointer-events-none"].join(" ")}
-        aria-hidden={!cartOpen}
-      >
-        <div
-          className={[
-            "absolute inset-0 bg-slate-900/30 backdrop-blur-sm transition-opacity",
-            cartOpen ? "opacity-100" : "opacity-0",
-          ].join(" ")}
-          onClick={() => setCartOpen(false)}
-        />
-        <aside
-          className={[
-            "absolute right-0 top-0 h-full w-full max-w-md border-l border-slate-200 bg-white text-slate-900 shadow-[0_40px_120px_rgba(15,23,42,0.22)] transition-transform",
-            cartOpen ? "translate-x-0" : "translate-x-full",
-          ].join(" ")}
-          role="dialog"
-          aria-modal="true"
-          aria-label="Shopping cart"
-        >
-          <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-            <div>
-              <div className="text-sm font-semibold text-slate-700">Your cart</div>
-              <div className="text-lg font-black">{cartCount} item(s)</div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setCartOpen(false)}
-              className="rounded-2xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40"
-            >
-              Close
-            </button>
-          </div>
-
-          <div className="flex h-[calc(100%-72px)] flex-col">
-            <div className="flex-1 overflow-auto px-5 py-4">
-              {cartLines.length === 0 ? (
-                <div className="rounded-3xl border border-slate-200 bg-white p-6 text-center shadow-sm">
-                  <div className="text-base font-bold text-slate-900">Your cart is empty</div>
-                  <div className="mt-1 text-sm text-slate-600">Add products to see them here.</div>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {cartLines.map((l) => (
-                    <div key={l.productId} className="flex items-center gap-3 rounded-3xl border border-slate-200 bg-white p-3 shadow-sm">
-                      <div className="relative h-14 w-14 overflow-hidden rounded-2xl ring-1 ring-slate-200">
-                        <Image src={l.product.imageUrl} alt={l.product.name} fill className="object-cover" sizes="56px" />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate text-sm font-semibold text-slate-900">{l.product.name}</div>
-                        <div className="mt-0.5 text-sm text-slate-600">
-                          {formatPrice(l.product.priceCents)} •{" "}
-                          <span className="text-slate-500">{l.product.category}</span>
-                        </div>
-                        <div className="mt-2 flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => updateQty(l.productId, l.qty - 1)}
-                            className="rounded-xl border border-slate-200 bg-white px-2 py-1 text-sm font-bold text-slate-700 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40"
-                            aria-label="Decrease quantity"
-                          >
-                            −
-                          </button>
-                          <div className="min-w-9 text-center text-sm font-semibold text-slate-900">{l.qty}</div>
-                          <button
-                            type="button"
-                            onClick={() => updateQty(l.productId, l.qty + 1)}
-                            className="rounded-xl border border-slate-200 bg-white px-2 py-1 text-sm font-bold text-slate-700 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40"
-                            aria-label="Increase quantity"
-                          >
-                            +
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => updateQty(l.productId, 0)}
-                            className="ml-auto rounded-xl px-2 py-1 text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40"
-                          >
-                            Remove
-                          </button>
-                        </div>
-                      </div>
-                      <div className="text-right text-sm font-black text-slate-900">{formatPrice(l.product.priceCents * l.qty)}</div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="border-t border-slate-200 px-5 py-4">
-              <div className="space-y-2 text-sm">
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-600">Subtotal</span>
-                  <span className="font-semibold text-slate-900">{formatPrice(subtotalCents)}</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-600">Shipping</span>
-                  <span className="font-semibold text-slate-900">{shippingCents === 0 ? "Free" : formatPrice(shippingCents)}</span>
-                </div>
-                <div className="h-px bg-slate-200" />
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-600">Total</span>
-                  <span className="text-lg font-black text-slate-900">{formatPrice(totalCents)}</span>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                className="mt-4 w-full rounded-2xl bg-gradient-to-r from-indigo-600 via-sky-600 to-fuchsia-600 px-4 py-3 text-sm font-semibold text-white shadow-[0_18px_50px_rgba(79,70,229,0.18)] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40"
-                disabled={cartLines.length === 0}
-                onClick={() => alert("Checkout flow will be implemented in the next step.")}
-              >
-                Proceed to checkout
-              </button>
-
-              <div className="mt-2 text-center text-xs text-slate-500">
-                Next: full checkout UI • Orders • Tracking
-              </div>
-            </div>
-          </div>
-        </aside>
-      </div>
+            {toast}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
